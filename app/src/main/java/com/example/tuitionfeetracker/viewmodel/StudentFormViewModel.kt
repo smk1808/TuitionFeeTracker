@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.tuitionfeetracker.data.entity.StudentStatus
 import com.example.tuitionfeetracker.data.repository.StudentDraft
 import com.example.tuitionfeetracker.data.repository.TuitionRepository
+import com.example.tuitionfeetracker.utils.AcademicOptions
 import com.example.tuitionfeetracker.utils.CurrencyUtils
 import com.example.tuitionfeetracker.utils.DateUtils
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,12 +20,15 @@ data class StudentFormUiState(
     val name: String = "",
     val mobileNumber: String = "",
     val classGrade: String = "",
+    val board: String = "",
+    val customBoardInput: String = "",
     val monthlyFeeInput: String = "",
     val joiningDateIso: String = DateUtils.toIsoDate(DateUtils.today()),
     val status: StudentStatus = StudentStatus.ACTIVE,
     val nameError: String? = null,
     val mobileError: String? = null,
     val classGradeError: String? = null,
+    val boardError: String? = null,
     val monthlyFeeError: String? = null,
     val joiningDateError: String? = null,
     val isLoading: Boolean = false,
@@ -35,7 +39,7 @@ data class StudentFormUiState(
 
 class StudentFormViewModel(
     private val repository: TuitionRepository,
-    private val editingStudentId: Long?
+    editingStudentId: Long?
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -61,12 +65,24 @@ class StudentFormViewModel(
                     it.copy(isLoading = false, generalError = "Student not found.")
                 }
             } else {
+                val existingBoard = student.board.trim()
+                val (selectedBoard, customBoard) = when {
+                    existingBoard.isEmpty() -> "" to ""
+                    AcademicOptions.BOARD_OPTIONS.any {
+                        it != AcademicOptions.OTHER_BOARD && it.equals(existingBoard, ignoreCase = true)
+                    } -> AcademicOptions.BOARD_OPTIONS.first {
+                        it.equals(existingBoard, ignoreCase = true)
+                    } to ""
+                    else -> AcademicOptions.OTHER_BOARD to existingBoard
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         name = student.name,
                         mobileNumber = student.mobileNumber,
                         classGrade = student.classGrade,
+                        board = selectedBoard,
+                        customBoardInput = customBoard,
                         monthlyFeeInput = CurrencyUtils.paiseToEditableRupees(student.monthlyFeePaise),
                         joiningDateIso = student.joiningDate,
                         status = student.status
@@ -87,6 +103,21 @@ class StudentFormViewModel(
 
     fun onClassGradeChange(value: String) {
         _uiState.update { it.copy(classGrade = value, classGradeError = null, generalError = null) }
+    }
+
+    fun onBoardChange(value: String) {
+        _uiState.update {
+            it.copy(
+                board = value,
+                customBoardInput = if (value == AcademicOptions.OTHER_BOARD) it.customBoardInput else "",
+                boardError = null,
+                generalError = null
+            )
+        }
+    }
+
+    fun onCustomBoardChange(value: String) {
+        _uiState.update { it.copy(customBoardInput = value, boardError = null, generalError = null) }
     }
 
     fun onMonthlyFeeChange(value: String) {
@@ -114,6 +145,11 @@ class StudentFormViewModel(
         val trimmedMobile = current.mobileNumber.trim()
         val digitsOnlyMobile = trimmedMobile.filter(Char::isDigit)
         val trimmedClass = current.classGrade.trim()
+        val resolvedBoard = if (current.board == AcademicOptions.OTHER_BOARD) {
+            current.customBoardInput.trim()
+        } else {
+            current.board.trim()
+        }
         val feePaise = CurrencyUtils.parseRupeesToPaise(current.monthlyFeeInput)
         val validDate = DateUtils.parseIsoDate(current.joiningDateIso)
 
@@ -124,16 +160,23 @@ class StudentFormViewModel(
                 "Enter a valid mobile number (7–15 digits)."
             else -> null
         }
-        val classError = if (trimmedClass.isEmpty()) "Enter class or grade." else null
+        val classError = if (trimmedClass.isEmpty()) "Select a class (Class 8 to Class 12)." else null
+        val boardError = when {
+            current.board.isEmpty() -> "Select a board."
+            current.board == AcademicOptions.OTHER_BOARD && resolvedBoard.isEmpty() ->
+                "Enter the board name."
+            else -> null
+        }
         val feeError = if (feePaise == null) "Enter a valid monthly fee greater than 0." else null
         val dateError = if (validDate == null) "Select a valid joining date." else null
 
-        if (listOf(nameError, mobileError, classError, feeError, dateError).any { it != null }) {
+        if (listOf(nameError, mobileError, classError, boardError, feeError, dateError).any { it != null }) {
             _uiState.update {
                 it.copy(
                     nameError = nameError,
                     mobileError = mobileError,
                     classGradeError = classError,
+                    boardError = boardError,
                     monthlyFeeError = feeError,
                     joiningDateError = dateError
                 )
@@ -145,6 +188,7 @@ class StudentFormViewModel(
             name = trimmedName,
             mobileNumber = trimmedMobile,
             classGrade = trimmedClass,
+            board = resolvedBoard,
             monthlyFeePaise = feePaise!!,
             joiningDate = current.joiningDateIso,
             status = current.status
