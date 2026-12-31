@@ -29,8 +29,10 @@ data class FeesUiState(
     val selectedMonth: Int,
     val selectedYear: Int,
     val searchQuery: String = "",
+    val selectedClass: String? = null,
     val selectedFilter: FeeListFilter = FeeListFilter.ALL,
     val items: List<MonthlyFeeWithStudent> = emptyList(),
+    val allMonthCount: Int = 0,
     val totalCount: Int = 0,
     val paidCount: Int = 0,
     val unpaidCount: Int = 0,
@@ -42,6 +44,7 @@ data class FeesUiState(
 
 private data class FeesMetaState(
     val query: String,
+    val selectedClass: String?,
     val filter: FeeListFilter,
     val message: String?,
     val lastUpdatedFeeId: Long?,
@@ -56,6 +59,7 @@ class FeesViewModel(
 
     private val selectedYearMonth = MutableStateFlow(initialYearMonth)
     private val searchQuery = MutableStateFlow("")
+    private val selectedClass = MutableStateFlow<String?>(null)
     private val selectedFilter = MutableStateFlow(FeeListFilter.ALL)
     private val userMessage = MutableStateFlow<String?>(null)
     private val lastUndoTarget = MutableStateFlow<Pair<Long, FeeStatus>?>(null)
@@ -70,12 +74,14 @@ class FeesViewModel(
 
     private val metaStateFlow = combine(
         searchQuery,
+        selectedClass,
         selectedFilter,
         userMessage,
         lastUndoTarget
-    ) { query, filter, message, undoTarget ->
+    ) { query, classFilter, filter, message, undoTarget ->
         FeesMetaState(
             query = query,
+            selectedClass = classFilter,
             filter = filter,
             message = message,
             lastUpdatedFeeId = undoTarget?.first,
@@ -88,8 +94,15 @@ class FeesViewModel(
         monthFeesFlow,
         metaStateFlow
     ) { ym, allMonthFees, meta ->
+        // Filter by selected class across ALL boards.
+        val classScoped = if (meta.selectedClass == null) {
+            allMonthFees
+        } else {
+            allMonthFees.filter { it.classGrade.equals(meta.selectedClass, ignoreCase = true) }
+        }
+
         val trimmedQuery = meta.query.trim()
-        val filtered = allMonthFees.filter { item ->
+        val filtered = classScoped.filter { item ->
             val matchesFilter = when (meta.filter) {
                 FeeListFilter.ALL -> true
                 FeeListFilter.PAID -> item.feeStatus == FeeStatus.PAID
@@ -102,6 +115,7 @@ class FeesViewModel(
             } else {
                 item.studentName.contains(trimmedQuery, ignoreCase = true) ||
                     item.classGrade.contains(trimmedQuery, ignoreCase = true) ||
+                    item.board.contains(trimmedQuery, ignoreCase = true) ||
                     item.mobileNumber.contains(trimmedQuery, ignoreCase = true)
             }
             matchesFilter && matchesQuery
@@ -111,11 +125,13 @@ class FeesViewModel(
             selectedMonth = ym.monthValue,
             selectedYear = ym.year,
             searchQuery = meta.query,
+            selectedClass = meta.selectedClass,
             selectedFilter = meta.filter,
             items = filtered,
-            totalCount = allMonthFees.size,
-            paidCount = allMonthFees.count { it.feeStatus == FeeStatus.PAID },
-            unpaidCount = allMonthFees.count { it.feeStatus == FeeStatus.UNPAID },
+            allMonthCount = allMonthFees.size,
+            totalCount = classScoped.size,
+            paidCount = classScoped.count { it.feeStatus == FeeStatus.PAID },
+            unpaidCount = classScoped.count { it.feeStatus == FeeStatus.UNPAID },
             lastUpdatedFeeId = meta.lastUpdatedFeeId,
             lastPreviousStatus = meta.lastPreviousStatus,
             userMessage = meta.message,
@@ -154,6 +170,10 @@ class FeesViewModel(
 
     fun onSearchQueryChange(query: String) {
         searchQuery.value = query
+    }
+
+    fun onClassFilterChange(classGrade: String?) {
+        selectedClass.value = classGrade
     }
 
     fun onFilterChange(filter: FeeListFilter) {
