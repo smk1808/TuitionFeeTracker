@@ -2,11 +2,9 @@ package com.example.tuitionfeetracker.utils
 
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.text.NumberFormat
-import java.util.Locale
+import kotlin.math.abs
 
 object CurrencyUtils {
-    private val indianLocale: Locale = Locale.forLanguageTag("en-IN")
     private val hundred = BigDecimal(100)
 
     /**
@@ -34,19 +32,36 @@ object CurrencyUtils {
         }
     }
 
-    /** Formats paise with the ₹ symbol using Indian grouping (e.g., ₹1,500 or ₹1,500.50). */
+    /**
+     * Formats paise with the ₹ symbol using Indian grouping
+     * (e.g., ₹1,500 or ₹1,50,000.50), consistent across JVM and Android.
+     */
     fun formatPaise(paise: Long): String {
-        val formatter = NumberFormat.getNumberInstance(indianLocale).apply {
-            isGroupingUsed = true
-            if (paise % 100L == 0L) {
-                minimumFractionDigits = 0
-                maximumFractionDigits = 0
-            } else {
-                minimumFractionDigits = 2
-                maximumFractionDigits = 2
-            }
+        val isNegative = paise < 0L
+        val absPaise = abs(paise)
+        val wholeRupees = absPaise / 100L
+        val remainderPaise = absPaise % 100L
+        val groupedWhole = formatIndianInteger(wholeRupees.toString())
+        val prefix = if (isNegative) "-₹" else "₹"
+        return if (remainderPaise == 0L) {
+            "$prefix$groupedWhole"
+        } else {
+            "$prefix$groupedWhole.${remainderPaise.toString().padStart(2, '0')}"
         }
-        val rupees = BigDecimal.valueOf(paise).divide(hundred, 2, RoundingMode.HALF_UP)
-        return "₹${formatter.format(rupees)}"
+    }
+
+    private fun formatIndianInteger(digits: String): String {
+        if (digits.length <= 3) return digits
+        val lastThree = digits.takeLast(3)
+        var rest = digits.dropLast(3)
+        val groups = mutableListOf<String>()
+        while (rest.length > 2) {
+            groups.add(rest.takeLast(2))
+            rest = rest.dropLast(2)
+        }
+        if (rest.isNotEmpty()) {
+            groups.add(rest)
+        }
+        return groups.reversed().joinToString(",") + "," + lastThree
     }
 }
