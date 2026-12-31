@@ -55,6 +55,7 @@ import com.example.tuitionfeetracker.data.entity.FeeStatus
 import com.example.tuitionfeetracker.data.entity.MonthlyFeeWithStudent
 import com.example.tuitionfeetracker.data.entity.StudentStatus
 import com.example.tuitionfeetracker.ui.components.AppCard
+import com.example.tuitionfeetracker.ui.components.ClassFilterDropdown
 import com.example.tuitionfeetracker.ui.components.EmptyStateView
 import com.example.tuitionfeetracker.ui.components.FeeStatusBadge
 import com.example.tuitionfeetracker.ui.components.MonthYearPickerDialog
@@ -63,6 +64,7 @@ import com.example.tuitionfeetracker.ui.components.SearchInputField
 import com.example.tuitionfeetracker.ui.components.StudentStatusBadge
 import com.example.tuitionfeetracker.ui.theme.TuitionFeeTrackerTheme
 import com.example.tuitionfeetracker.ui.theme.TuitionTheme
+import com.example.tuitionfeetracker.utils.AcademicOptions
 import com.example.tuitionfeetracker.utils.CurrencyUtils
 import com.example.tuitionfeetracker.utils.DateUtils
 import com.example.tuitionfeetracker.viewmodel.FeeListFilter
@@ -82,6 +84,7 @@ fun FeesRoute(
         onNextMonth = viewModel::nextMonth,
         onSelectMonthYear = viewModel::selectMonthYear,
         onSearchQueryChange = viewModel::onSearchQueryChange,
+        onClassFilterChange = viewModel::onClassFilterChange,
         onFilterChange = viewModel::onFilterChange,
         onToggleFeeStatus = viewModel::toggleFeeStatus,
         onUndoLastChange = viewModel::undoLastStatusChange,
@@ -99,6 +102,7 @@ fun FeesScreen(
     onNextMonth: () -> Unit,
     onSelectMonthYear: (Int, Int) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onClassFilterChange: (String?) -> Unit,
     onFilterChange: (FeeListFilter) -> Unit,
     onToggleFeeStatus: (MonthlyFeeWithStudent) -> Unit,
     onUndoLastChange: () -> Unit,
@@ -191,28 +195,39 @@ fun FeesScreen(
                 SearchInputField(
                     query = state.searchQuery,
                     onQueryChange = onSearchQueryChange,
-                    placeholder = "Search student, class, or mobile"
+                    placeholder = "Search student, board, or mobile"
                 )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(FeeListFilter.entries) { filter ->
-                    val selected = state.selectedFilter == filter
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onFilterChange(filter) },
-                        label = { Text(filter.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        shape = RoundedCornerShape(50)
-                    )
+                ClassFilterDropdown(
+                    selectedClass = state.selectedClass,
+                    onClassSelected = onClassFilterChange
+                )
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(end = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(FeeListFilter.entries) { filter ->
+                        val selected = state.selectedFilter == filter
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onFilterChange(filter) },
+                            label = { Text(filter.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            shape = RoundedCornerShape(50)
+                        )
+                    }
                 }
             }
 
@@ -223,21 +238,34 @@ fun FeesScreen(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    val emptyMonth = state.totalCount == 0
+                    val emptyMonth = state.allMonthCount == 0
+                    val emptyClass = !emptyMonth && state.selectedClass != null && state.totalCount == 0
                     EmptyStateView(
                         icon = Icons.AutoMirrored.Rounded.FactCheck,
-                        title = if (emptyMonth) {
-                            "No fee records for ${DateUtils.formatShortMonthYear(state.selectedMonth, state.selectedYear)}"
-                        } else {
-                            "No matching records"
+                        title = when {
+                            emptyMonth ->
+                                "No fee records for ${DateUtils.formatShortMonthYear(state.selectedMonth, state.selectedYear)}"
+                            emptyClass -> "No fee records in ${state.selectedClass}"
+                            else -> "No matching records"
                         },
-                        subtitle = if (emptyMonth) {
-                            "Active students who joined on or before this month receive fee records automatically."
-                        } else {
-                            "Try changing the search text or filter chip."
+                        subtitle = when {
+                            emptyMonth ->
+                                "Active students who joined on or before this month receive fee records automatically."
+                            emptyClass -> "Switch to All Classes to see other students."
+                            else -> "Try changing the search text, class, or filter chip."
                         },
-                        actionLabel = if (emptyMonth) "Add Student" else null,
-                        onAction = if (emptyMonth) onAddStudentClick else null
+                        actionLabel = when {
+                            emptyMonth -> "Add Student"
+                            emptyClass -> "Show All Classes"
+                            else -> null
+                        },
+                        onAction = when {
+                            emptyMonth -> onAddStudentClick
+                            emptyClass -> {
+                                { onClassFilterChange(null) }
+                            }
+                            else -> null
+                        }
                     )
                 }
             } else {
@@ -365,7 +393,7 @@ private fun FeeRowCard(
                 }
 
                 Text(
-                    text = "${item.classGrade}  •  ${CurrencyUtils.formatPaise(item.expectedFeePaise)}",
+                    text = "${AcademicOptions.formatClassAndBoard(item.classGrade, item.board)}  •  ${CurrencyUtils.formatPaise(item.expectedFeePaise)}",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -439,23 +467,26 @@ private fun FeesPreview() {
                 selectedYear = 2027,
                 items = listOf(
                     MonthlyFeeWithStudent(
-                        1, 1, "Rahul Sharma", "9876543210", "Class 8", StudentStatus.ACTIVE,
+                        1, 1, "Rahul Sharma", "9876543210", "Class 10", "CBSE", StudentStatus.ACTIVE,
                         1, 2027, 150000L, FeeStatus.PAID, 1798761600000L, 1798700000000L, 1798761600000L
                     ),
                     MonthlyFeeWithStudent(
-                        2, 2, "Priya Das", "9812345678", "Class 10", StudentStatus.ACTIVE,
+                        2, 2, "Priya Das", "9812345678", "Class 10", "ICSE", StudentStatus.ACTIVE,
                         1, 2027, 200000L, FeeStatus.UNPAID, null, 1798700000000L, 1798700000000L
                     )
                 ),
+                allMonthCount = 2,
                 totalCount = 2,
                 paidCount = 1,
                 unpaidCount = 1,
+                selectedClass = "Class 10",
                 isLoading = false
             ),
             onPreviousMonth = {},
             onNextMonth = {},
             onSelectMonthYear = { _, _ -> },
             onSearchQueryChange = {},
+            onClassFilterChange = {},
             onFilterChange = {},
             onToggleFeeStatus = {},
             onUndoLastChange = {},
