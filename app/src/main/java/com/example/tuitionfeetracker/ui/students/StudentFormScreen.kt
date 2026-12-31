@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CurrencyRupee
@@ -29,7 +30,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.tuitionfeetracker.data.entity.StudentStatus
 import com.example.tuitionfeetracker.ui.components.AppCard
 import com.example.tuitionfeetracker.ui.theme.TuitionFeeTrackerTheme
+import com.example.tuitionfeetracker.utils.AcademicOptions
 import com.example.tuitionfeetracker.utils.DateUtils
 import com.example.tuitionfeetracker.viewmodel.StudentFormUiState
 import com.example.tuitionfeetracker.viewmodel.StudentFormViewModel
@@ -81,6 +87,8 @@ fun StudentFormRoute(
         onNameChange = viewModel::onNameChange,
         onMobileChange = viewModel::onMobileChange,
         onClassGradeChange = viewModel::onClassGradeChange,
+        onBoardChange = viewModel::onBoardChange,
+        onCustomBoardChange = viewModel::onCustomBoardChange,
         onMonthlyFeeChange = viewModel::onMonthlyFeeChange,
         onJoiningDateChange = viewModel::onJoiningDateChange,
         onStatusChange = viewModel::onStatusChange,
@@ -96,6 +104,8 @@ fun StudentFormScreen(
     onNameChange: (String) -> Unit,
     onMobileChange: (String) -> Unit,
     onClassGradeChange: (String) -> Unit,
+    onBoardChange: (String) -> Unit,
+    onCustomBoardChange: (String) -> Unit,
     onMonthlyFeeChange: (String) -> Unit,
     onJoiningDateChange: (String) -> Unit,
     onStatusChange: (StudentStatus) -> Unit,
@@ -103,6 +113,8 @@ fun StudentFormScreen(
     modifier: Modifier = Modifier
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
+    var classMenuExpanded by remember { mutableStateOf(false) }
+    var boardMenuExpanded by remember { mutableStateOf(false) }
 
     if (showDatePicker) {
         val initialMillis = remember(state.joiningDateIso) {
@@ -190,7 +202,7 @@ fun StudentFormScreen(
                     }
                 }
 
-                // Strictly contains ONLY the 6 required student registration fields.
+                // Order: Name, Mobile Number, Class (8-12), Board, Monthly Tuition Fee, Joining Date, Status.
                 AppCard(contentPadding = PaddingValues(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         // 1. Student Name
@@ -227,26 +239,136 @@ fun StudentFormScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        // 3. Class / Grade
-                        OutlinedTextField(
-                            value = state.classGrade,
-                            onValueChange = onClassGradeChange,
-                            label = { Text("Class / Grade") },
-                            placeholder = { Text("e.g., Class 8") },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.School, contentDescription = null)
-                            },
-                            isError = state.classGradeError != null,
-                            supportingText = state.classGradeError?.let { err -> { Text(err) } },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Words
-                            ),
-                            shape = RoundedCornerShape(12.dp),
+                        // 3. Class Dropdown (Class 8 to Class 12)
+                        ExposedDropdownMenuBox(
+                            expanded = classMenuExpanded,
+                            onExpandedChange = { classMenuExpanded = it },
                             modifier = Modifier.fillMaxWidth()
-                        )
+                        ) {
+                            OutlinedTextField(
+                                value = state.classGrade,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Class") },
+                                placeholder = { Text("Select Class (8–12)") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.School, contentDescription = null)
+                                },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = classMenuExpanded)
+                                },
+                                isError = state.classGradeError != null,
+                                supportingText = state.classGradeError?.let { err -> { Text(err) } },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                    .fillMaxWidth()
+                            )
+                            ExposedDropdownMenu(
+                                expanded = classMenuExpanded,
+                                onDismissRequest = { classMenuExpanded = false }
+                            ) {
+                                AcademicOptions.CLASS_OPTIONS.forEach { classOption ->
+                                    DropdownMenuItem(
+                                        text = { Text(classOption) },
+                                        trailingIcon = if (state.classGrade == classOption) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            onClassGradeChange(classOption)
+                                            classMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
 
-                        // 4. Monthly Tuition Fee
+                        // 4. Board Dropdown (with inline custom input when "Other" is selected)
+                        ExposedDropdownMenuBox(
+                            expanded = boardMenuExpanded,
+                            onExpandedChange = { boardMenuExpanded = it },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = state.board,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Board") },
+                                placeholder = { Text("Select Board") },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null)
+                                },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = boardMenuExpanded)
+                                },
+                                isError = state.boardError != null && state.board != AcademicOptions.OTHER_BOARD,
+                                supportingText = if (state.board != AcademicOptions.OTHER_BOARD) {
+                                    state.boardError?.let { err -> { Text(err) } }
+                                } else {
+                                    null
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                    .fillMaxWidth()
+                            )
+                            ExposedDropdownMenu(
+                                expanded = boardMenuExpanded,
+                                onDismissRequest = { boardMenuExpanded = false }
+                            ) {
+                                AcademicOptions.BOARD_OPTIONS.forEach { boardOption ->
+                                    DropdownMenuItem(
+                                        text = { Text(boardOption) },
+                                        trailingIcon = if (state.board == boardOption) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            onBoardChange(boardOption)
+                                            boardMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (state.board == AcademicOptions.OTHER_BOARD) {
+                            OutlinedTextField(
+                                value = state.customBoardInput,
+                                onValueChange = onCustomBoardChange,
+                                label = { Text("Specify Board Name") },
+                                placeholder = { Text("e.g., Maharashtra Board") },
+                                isError = state.boardError != null,
+                                supportingText = state.boardError?.let { err -> { Text(err) } },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Words
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        // 5. Monthly Tuition Fee
                         OutlinedTextField(
                             value = state.monthlyFeeInput,
                             onValueChange = onMonthlyFeeChange,
@@ -263,7 +385,7 @@ fun StudentFormScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        // 5. Joining Date
+                        // 6. Joining Date
                         Box(modifier = Modifier.fillMaxWidth()) {
                             OutlinedTextField(
                                 value = DateUtils.formatDisplayDate(state.joiningDateIso),
@@ -286,7 +408,7 @@ fun StudentFormScreen(
                             )
                         }
 
-                        // 6. Status: Active / Inactive
+                        // 7. Status: Active / Inactive
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = "Status",
@@ -374,7 +496,8 @@ private fun StudentFormPreview() {
             state = StudentFormUiState(
                 name = "Rahul Sharma",
                 mobileNumber = "9876543210",
-                classGrade = "Class 8",
+                classGrade = "Class 10",
+                board = "CBSE",
                 monthlyFeeInput = "1500",
                 joiningDateIso = "2026-12-01",
                 status = StudentStatus.ACTIVE
@@ -383,6 +506,8 @@ private fun StudentFormPreview() {
             onNameChange = {},
             onMobileChange = {},
             onClassGradeChange = {},
+            onBoardChange = {},
+            onCustomBoardChange = {},
             onMonthlyFeeChange = {},
             onJoiningDateChange = {},
             onStatusChange = {},
