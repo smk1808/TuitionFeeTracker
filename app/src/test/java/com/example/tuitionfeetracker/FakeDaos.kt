@@ -125,6 +125,7 @@ class FakeMonthlyFeeDao(private val db: FakeDatabaseState) : MonthlyFeeDao {
                 studentName = s.name,
                 mobileNumber = s.mobileNumber,
                 classGrade = s.classGrade,
+                board = s.board,
                 studentStatus = s.status,
                 feeMonth = fee.feeMonth,
                 feeYear = fee.feeYear,
