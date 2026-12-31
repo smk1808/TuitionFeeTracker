@@ -9,6 +9,7 @@ data class MonthlyFeeWithStudent(
     val studentName: String,
     val mobileNumber: String,
     val classGrade: String,
+    val board: String = "",
     val studentStatus: StudentStatus,
     val feeMonth: Int,
     val feeYear: Int,
