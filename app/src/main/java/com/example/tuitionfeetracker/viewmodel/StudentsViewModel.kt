@@ -26,14 +26,24 @@ data class DeleteStudentDialogState(
 
 data class StudentsUiState(
     val students: List<StudentEntity> = emptyList(),
+    val allStudentsCount: Int = 0,
     val totalCount: Int = 0,
     val activeCount: Int = 0,
     val inactiveCount: Int = 0,
     val searchQuery: String = "",
+    val selectedClass: String? = null,
     val selectedFilter: StudentFilter = StudentFilter.ALL,
     val deleteDialog: DeleteStudentDialogState? = null,
     val userMessage: String? = null,
     val isLoading: Boolean = true
+)
+
+private data class StudentsControlsState(
+    val query: String,
+    val selectedClass: String?,
+    val filter: StudentFilter,
+    val dialog: DeleteStudentDialogState?,
+    val message: String?
 )
 
 class StudentsViewModel(
@@ -41,20 +51,35 @@ class StudentsViewModel(
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
+    private val selectedClass = MutableStateFlow<String?>(null)
     private val selectedFilter = MutableStateFlow(StudentFilter.ALL)
     private val deleteDialog = MutableStateFlow<DeleteStudentDialogState?>(null)
     private val userMessage = MutableStateFlow<String?>(null)
 
-    val uiState: StateFlow<StudentsUiState> = combine(
-        repository.observeAllStudents(),
+    private val controlsFlow = combine(
         searchQuery,
+        selectedClass,
         selectedFilter,
         deleteDialog,
         userMessage
-    ) { allStudents, query, filter, dialog, message ->
-        val trimmedQuery = query.trim()
-        val filtered = allStudents.filter { student ->
-            val matchesStatus = when (filter) {
+    ) { query, classFilter, filter, dialog, message ->
+        StudentsControlsState(query, classFilter, filter, dialog, message)
+    }
+
+    val uiState: StateFlow<StudentsUiState> = combine(
+        repository.observeAllStudents(),
+        controlsFlow
+    ) { allStudents, controls ->
+        // Filter by selected class across ALL boards.
+        val classScoped = if (controls.selectedClass == null) {
+            allStudents
+        } else {
+            allStudents.filter { it.classGrade.equals(controls.selectedClass, ignoreCase = true) }
+        }
+
+        val trimmedQuery = controls.query.trim()
+        val filtered = classScoped.filter { student ->
+            val matchesStatus = when (controls.filter) {
                 StudentFilter.ALL -> true
                 StudentFilter.ACTIVE -> student.status == StudentStatus.ACTIVE
                 StudentFilter.INACTIVE -> student.status == StudentStatus.INACTIVE
@@ -63,19 +88,23 @@ class StudentsViewModel(
                 true
             } else {
                 student.name.contains(trimmedQuery, ignoreCase = true) ||
-                    student.mobileNumber.contains(trimmedQuery, ignoreCase = true)
+                    student.mobileNumber.contains(trimmedQuery, ignoreCase = true) ||
+                    student.board.contains(trimmedQuery, ignoreCase = true)
             }
             matchesStatus && matchesQuery
         }
+
         StudentsUiState(
             students = filtered,
-            totalCount = allStudents.size,
-            activeCount = allStudents.count { it.status == StudentStatus.ACTIVE },
-            inactiveCount = allStudents.count { it.status == StudentStatus.INACTIVE },
-            searchQuery = query,
-            selectedFilter = filter,
-            deleteDialog = dialog,
-            userMessage = message,
+            allStudentsCount = allStudents.size,
+            totalCount = classScoped.size,
+            activeCount = classScoped.count { it.status == StudentStatus.ACTIVE },
+            inactiveCount = classScoped.count { it.status == StudentStatus.INACTIVE },
+            searchQuery = controls.query,
+            selectedClass = controls.selectedClass,
+            selectedFilter = controls.filter,
+            deleteDialog = controls.dialog,
+            userMessage = controls.message,
             isLoading = false
         )
     }.stateIn(
@@ -86,6 +115,10 @@ class StudentsViewModel(
 
     fun onSearchQueryChange(query: String) {
         searchQuery.value = query
+    }
+
+    fun onClassFilterChange(classGrade: String?) {
+        selectedClass.value = classGrade
     }
 
     fun onFilterChange(filter: StudentFilter) {
