@@ -53,6 +53,7 @@ import com.example.tuitionfeetracker.ui.components.SectionHeader
 import com.example.tuitionfeetracker.ui.components.StudentInitialAvatar
 import com.example.tuitionfeetracker.ui.theme.TuitionFeeTrackerTheme
 import com.example.tuitionfeetracker.ui.theme.TuitionTheme
+import com.example.tuitionfeetracker.utils.AcademicOptions
 import com.example.tuitionfeetracker.utils.DateUtils
 import com.example.tuitionfeetracker.viewmodel.CalendarDaySummary
 import com.example.tuitionfeetracker.viewmodel.CalendarUiState
@@ -400,7 +401,7 @@ private fun CalendarActivityCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${entry.classGrade}  •  Fee Month: ${DateUtils.formatMonthYear(entry.feeMonth, entry.feeYear)}",
+                    text = "${AcademicOptions.formatClassAndBoard(entry.classGrade, entry.board)}  •  Fee Month: ${DateUtils.formatMonthYear(entry.feeMonth, entry.feeYear)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -435,7 +436,7 @@ private fun CalendarPreview() {
                 ),
                 selectedDateEntries = listOf(
                     MonthlyFeeWithStudent(
-                        1, 1, "Rahul Sharma", "9876543210", "Class 8", StudentStatus.ACTIVE,
+                        1, 1, "Rahul Sharma", "9876543210", "Class 10", "CBSE", StudentStatus.ACTIVE,
                         12, 2026, 150000L, FeeStatus.PAID, 1798700000000L, 1798600000000L, 1798700000000L
                     )
                 ),
