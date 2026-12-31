@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -297,7 +298,12 @@ private fun StudentProfileCard(
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DetailMetaRow(Icons.Rounded.Phone, "Mobile", student.mobileNumber)
-            DetailMetaRow(Icons.Rounded.School, "Class / Grade", student.classGrade)
+            DetailMetaRow(Icons.Rounded.School, "Class", student.classGrade)
+            DetailMetaRow(
+                Icons.AutoMirrored.Rounded.MenuBook,
+                "Board",
+                student.board.ifBlank { "Not specified" }
+            )
             DetailMetaRow(
                 Icons.Rounded.CurrencyRupee,
                 "Monthly Tuition Fee",
@@ -466,7 +472,8 @@ private fun StudentDetailPreview() {
                     id = 1,
                     name = "Rahul Sharma",
                     mobileNumber = "9876543210",
-                    classGrade = "Class 8",
+                    classGrade = "Class 10",
+                    board = "CBSE",
                     monthlyFeePaise = 150000L,
                     joiningDate = "2026-10-01",
                     status = StudentStatus.ACTIVE,
