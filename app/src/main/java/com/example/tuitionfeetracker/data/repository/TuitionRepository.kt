@@ -17,6 +17,7 @@ data class StudentDraft(
     val name: String,
     val mobileNumber: String,
     val classGrade: String,
+    val board: String = "",
     val monthlyFeePaise: Long,
     val joiningDate: String,
     val status: StudentStatus
