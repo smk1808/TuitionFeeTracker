@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.tuitionfeetracker.data.entity.FeeStatus
 import com.example.tuitionfeetracker.data.repository.TuitionRepository
+import com.example.tuitionfeetracker.utils.AcademicOptions
 import com.example.tuitionfeetracker.utils.CsvReportExporter
 import com.example.tuitionfeetracker.utils.DateUtils
 import com.example.tuitionfeetracker.utils.PdfReportExporter
@@ -31,6 +32,7 @@ data class ReportsUiState(
     val selectedMonth: Int,
     val selectedYear: Int,
     val searchQuery: String = "",
+    val selectedClass: String? = null,
     val selectedFilter: ReportFilter = ReportFilter.ALL,
     val rows: List<SimpleReportRow> = emptyList(),
     val totalPaid: Int = 0,
@@ -42,6 +44,7 @@ data class ReportsUiState(
 
 private data class ReportControlsState(
     val query: String,
+    val selectedClass: String?,
     val filter: ReportFilter,
     val isExporting: Boolean,
     val userMessage: String?
@@ -55,6 +58,7 @@ class ReportsViewModel(
 
     private val selectedYearMonth = MutableStateFlow(initialYearMonth)
     private val searchQuery = MutableStateFlow("")
+    private val selectedClass = MutableStateFlow<String?>(null)
     private val selectedFilter = MutableStateFlow(ReportFilter.ALL)
     private val isExporting = MutableStateFlow(false)
     private val userMessage = MutableStateFlow<String?>(null)
@@ -69,11 +73,12 @@ class ReportsViewModel(
 
     private val controlsFlow = combine(
         searchQuery,
+        selectedClass,
         selectedFilter,
         isExporting,
         userMessage
-    ) { query, filter, exporting, message ->
-        ReportControlsState(query, filter, exporting, message)
+    ) { query, classFilter, filter, exporting, message ->
+        ReportControlsState(query, classFilter, filter, exporting, message)
     }
 
     val uiState: StateFlow<ReportsUiState> = combine(
@@ -81,11 +86,17 @@ class ReportsViewModel(
         monthFeesFlow,
         controlsFlow
     ) { ym, monthFees, controls ->
-        val totalPaid = monthFees.count { it.feeStatus == FeeStatus.PAID }
-        val totalUnpaid = monthFees.count { it.feeStatus == FeeStatus.UNPAID }
+        // Filter by selected class across ALL boards.
+        val classScoped = if (controls.selectedClass == null) {
+            monthFees
+        } else {
+            monthFees.filter { it.classGrade.equals(controls.selectedClass, ignoreCase = true) }
+        }
+        val totalPaid = classScoped.count { it.feeStatus == FeeStatus.PAID }
+        val totalUnpaid = classScoped.count { it.feeStatus == FeeStatus.UNPAID }
         val trimmedQuery = controls.query.trim()
 
-        val rows = monthFees
+        val rows = classScoped
             .filter { item ->
                 val matchesFilter = when (controls.filter) {
                     ReportFilter.ALL -> true
@@ -93,13 +104,14 @@ class ReportsViewModel(
                     ReportFilter.UNPAID -> item.feeStatus == FeeStatus.UNPAID
                 }
                 val matchesSearch = trimmedQuery.isEmpty() ||
-                    item.studentName.contains(trimmedQuery, ignoreCase = true)
+                    item.studentName.contains(trimmedQuery, ignoreCase = true) ||
+                    item.board.contains(trimmedQuery, ignoreCase = true)
                 matchesFilter && matchesSearch
             }
             .map { item ->
                 SimpleReportRow(
                     studentName = item.studentName,
-                    classGrade = item.classGrade,
+                    classGrade = AcademicOptions.formatClassWithBoardParens(item.classGrade, item.board),
                     feeStatus = item.feeStatus
                 )
             }
@@ -108,6 +120,7 @@ class ReportsViewModel(
             selectedMonth = ym.monthValue,
             selectedYear = ym.year,
             searchQuery = controls.query,
+            selectedClass = controls.selectedClass,
             selectedFilter = controls.filter,
             rows = rows,
             totalPaid = totalPaid,
@@ -151,6 +164,10 @@ class ReportsViewModel(
         searchQuery.value = query
     }
 
+    fun onClassFilterChange(classGrade: String?) {
+        selectedClass.value = classGrade
+    }
+
     fun onFilterChange(filter: ReportFilter) {
         selectedFilter.value = filter
     }
@@ -158,7 +175,8 @@ class ReportsViewModel(
     fun suggestedFileName(extension: String): String {
         val state = uiState.value
         val monthLabel = DateUtils.shortMonthName(state.selectedMonth)
-        return "TuitionFeeReport_${monthLabel}_${state.selectedYear}.$extension"
+        val classPart = state.selectedClass?.replace("\\s+".toRegex(), "")?.let { "${it}_" }.orEmpty()
+        return "PHYSY_Report_${classPart}${monthLabel}_${state.selectedYear}.$extension"
     }
 
     fun exportCsv(outputStreamProvider: () -> OutputStream?) {
@@ -189,11 +207,12 @@ class ReportsViewModel(
 
     fun exportPdf(outputStreamProvider: () -> OutputStream?) {
         val snapshot = uiState.value
-        val filterLabel = when (snapshot.selectedFilter) {
+        val statusLabel = when (snapshot.selectedFilter) {
             ReportFilter.ALL -> "All Students"
             ReportFilter.PAID -> "Paid Only"
             ReportFilter.UNPAID -> "Unpaid Only"
         }
+        val filterLabel = snapshot.selectedClass?.let { "$it • $statusLabel" } ?: statusLabel
         isExporting.value = true
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
