@@ -7,11 +7,22 @@ import com.example.tuitionfeetracker.data.entity.StudentStatus
 import com.example.tuitionfeetracker.data.repository.DeleteStudentResult
 import com.example.tuitionfeetracker.data.repository.RoomTuitionRepository
 import com.example.tuitionfeetracker.data.repository.StudentDraft
+import com.example.tuitionfeetracker.utils.AcademicOptions
 import com.example.tuitionfeetracker.utils.CsvReportExporter
 import com.example.tuitionfeetracker.utils.CurrencyUtils
 import com.example.tuitionfeetracker.utils.SimpleReportRow
+import com.example.tuitionfeetracker.viewmodel.FeesViewModel
+import com.example.tuitionfeetracker.viewmodel.ReportsViewModel
+import com.example.tuitionfeetracker.viewmodel.StudentsViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -53,13 +64,13 @@ class TuitionFeeTrackerUnitTest {
     @Test
     fun studentRegistration_autoGeneratesCurrentMonthFeeOnlyWhenActiveAndEligible() = runTest {
         val activeId = repository.addStudent(
-            StudentDraft("Rahul Sharma", "9876543210", "Class 8", 150000L, "2026-12-10", StudentStatus.ACTIVE)
+            StudentDraft("Rahul Sharma", "9876543210", "Class 8", "CBSE", 150000L, "2026-12-10", StudentStatus.ACTIVE)
         )
         val futureId = repository.addStudent(
-            StudentDraft("Aman Roy", "9800000001", "Class 7", 120000L, "2027-02-01", StudentStatus.ACTIVE)
+            StudentDraft("Aman Roy", "9800000001", "Class 9", "ICSE", 120000L, "2027-02-01", StudentStatus.ACTIVE)
         )
         val inactiveId = repository.addStudent(
-            StudentDraft("Priya Das", "9812345678", "Class 10", 200000L, "2026-11-01", StudentStatus.INACTIVE)
+            StudentDraft("Priya Das", "9812345678", "Class 10", "WBBSE", 200000L, "2026-11-01", StudentStatus.INACTIVE)
         )
 
         val janFees = repository.getFeesForMonth(2027, 1)
@@ -73,7 +84,7 @@ class TuitionFeeTrackerUnitTest {
     @Test
     fun studentEditing_syncsCurrentUnpaidAmountWithoutBumpingUpdatedAtOrMutatingPaidHistory() = runTest {
         val id = repository.addStudent(
-            StudentDraft("Rahul Sharma", "9876543210", "Class 8", 150000L, "2026-12-01", StudentStatus.ACTIVE)
+            StudentDraft("Rahul Sharma", "9876543210", "Class 8", "CBSE", 150000L, "2026-12-01", StudentStatus.ACTIVE)
         )
         repository.generateMonthlyFees(month = 12, year = 2026)
         val decFee = feeDao.getFeeByStudentAndMonth(id, 12, 2026)!!
@@ -84,12 +95,13 @@ class TuitionFeeTrackerUnitTest {
         nowMillis += 5_000L
         repository.updateStudent(
             id,
-            StudentDraft("Rahul K. Sharma", "9876543210", "Class 9", 180000L, "2026-12-01", StudentStatus.ACTIVE)
+            StudentDraft("Rahul K. Sharma", "9876543210", "Class 9", "ICSE", 180000L, "2026-12-01", StudentStatus.ACTIVE)
         )
 
         val updatedStudent = repository.getStudentById(id)!!
         assertEquals("Rahul K. Sharma", updatedStudent.name)
         assertEquals("Class 9", updatedStudent.classGrade)
+        assertEquals("ICSE", updatedStudent.board)
         assertEquals(180000L, updatedStudent.monthlyFeePaise)
 
         // Past PAID record stays protected at original amount.
@@ -107,10 +119,10 @@ class TuitionFeeTrackerUnitTest {
     @Test
     fun monthlyFeeGeneration_isIdempotentAndPreventsDuplicates() = runTest {
         repository.addStudent(
-            StudentDraft("Rahul Sharma", "9876543210", "Class 8", 150000L, "2027-01-15", StudentStatus.ACTIVE)
+            StudentDraft("Rahul Sharma", "9876543210", "Class 8", "CBSE", 150000L, "2027-01-15", StudentStatus.ACTIVE)
         )
         repository.addStudent(
-            StudentDraft("Aman Roy", "9800000002", "Class 7", 120000L, "2027-03-01", StudentStatus.ACTIVE)
+            StudentDraft("Aman Roy", "9800000002", "Class 9", "WBBSE", 120000L, "2027-03-01", StudentStatus.ACTIVE)
         )
 
         val createdDec = repository.generateMonthlyFees(12, 2026)
@@ -132,10 +144,10 @@ class TuitionFeeTrackerUnitTest {
     @Test
     fun deactivationAndDeletion_preserveHistoricalFeeRecords() = runTest {
         val withHistoryId = repository.addStudent(
-            StudentDraft("Priya Das", "9812345678", "Class 10", 200000L, "2026-12-01", StudentStatus.ACTIVE)
+            StudentDraft("Priya Das", "9812345678", "Class 10", "ICSE", 200000L, "2026-12-01", StudentStatus.ACTIVE)
         )
         val noHistoryId = repository.addStudent(
-            StudentDraft("Future Student", "9999999999", "Class 6", 100000L, "2027-05-01", StudentStatus.ACTIVE)
+            StudentDraft("Future Student", "9999999999", "Class 8", "CBSE", 100000L, "2027-05-01", StudentStatus.ACTIVE)
         )
 
         // Deactivate Priya: existing Jan 2027 record remains, Feb 2027 is NOT generated.
@@ -159,7 +171,7 @@ class TuitionFeeTrackerUnitTest {
     @Test
     fun markPaidAndRevertToUnpaid_setsAndClearsPaidDateCorrectly() = runTest {
         val id = repository.addStudent(
-            StudentDraft("Rahul Sharma", "9876543210", "Class 8", 150000L, "2027-01-01", StudentStatus.ACTIVE)
+            StudentDraft("Rahul Sharma", "9876543210", "Class 8", "CBSE", 150000L, "2027-01-01", StudentStatus.ACTIVE)
         )
         val janFee = feeDao.getFeeByStudentAndMonth(id, 1, 2027)!!
         assertNull(janFee.paidDate)
@@ -190,10 +202,10 @@ class TuitionFeeTrackerUnitTest {
     @Test
     fun backupAndRestore_roundTripsAndValidatesCorruption() = runTest {
         val id1 = repository.addStudent(
-            StudentDraft("Rahul Sharma", "9876543210", "Class 8", 150000L, "2027-01-01", StudentStatus.ACTIVE)
+            StudentDraft("Rahul Sharma", "9876543210", "Class 8", "CBSE", 150000L, "2027-01-01", StudentStatus.ACTIVE)
         )
         val id2 = repository.addStudent(
-            StudentDraft("Priya Das", "9812345678", "Class 10", 200000L, "2027-01-01", StudentStatus.ACTIVE)
+            StudentDraft("Priya Das", "9812345678", "Class 10", "ICSE", 200000L, "2027-01-01", StudentStatus.ACTIVE)
         )
         val fee1 = feeDao.getFeeByStudentAndMonth(id1, 1, 2027)!!
         nowMillis += 1_000L
@@ -201,12 +213,13 @@ class TuitionFeeTrackerUnitTest {
 
         val jsonBackup = backupManager.createBackupJson()
         assertTrue(jsonBackup.contains("Rahul Sharma"))
-        assertTrue(jsonBackup.contains("\"backupVersion\": 1"))
+        assertTrue(jsonBackup.contains("\"board\": \"CBSE\""))
+        assertTrue(jsonBackup.contains("\"backupVersion\": 2"))
 
         // Wipe DB and add unrelated student
         repository.replaceAllData(emptyList(), emptyList())
         repository.addStudent(
-            StudentDraft("Temp Student", "9000000000", "Class 5", 80000L, "2027-01-01", StudentStatus.ACTIVE)
+            StudentDraft("Temp Student", "9000000000", "Class 9", "State Board", 80000L, "2027-01-01", StudentStatus.ACTIVE)
         )
         assertEquals(1, repository.getAllStudents().size)
 
@@ -218,12 +231,33 @@ class TuitionFeeTrackerUnitTest {
 
         assertEquals(2, repository.getAllStudents().size)
         assertEquals(2, repository.getAllFees().size)
+        assertEquals("CBSE", repository.getStudentById(id1)!!.board)
+        assertEquals("ICSE", repository.getStudentById(id2)!!.board)
         val restoredFee1 = feeDao.getFeeByStudentAndMonth(id1, 1, 2027)!!
         val restoredFee2 = feeDao.getFeeByStudentAndMonth(id2, 1, 2027)!!
         assertEquals(FeeStatus.PAID, restoredFee1.status)
         assertNotNull(restoredFee1.paidDate)
         assertEquals(FeeStatus.UNPAID, restoredFee2.status)
         assertNull(restoredFee2.paidDate)
+    }
+
+    @Test
+    fun backupValidation_acceptsLegacyV1BackupWithoutBoard() {
+        val validated = backupManager.parseAndValidate(
+            """
+            {
+              "backupVersion": 1,
+              "createdAt": 1700000000000,
+              "createdAtIso": "2027-01-01T00:00:00Z",
+              "students": [
+                {"id":1,"name":"Rahul","mobileNumber":"9876543210","classGrade":"Class 10","monthlyFeePaise":150000,"joiningDate":"2027-01-01","status":"ACTIVE","createdAt":1700000000000,"updatedAt":1700000000000}
+              ],
+              "monthlyFees": []
+            }
+            """.trimIndent()
+        )
+        assertEquals(1, validated.students.size)
+        assertEquals("", validated.students.first().board)
     }
 
     @Test(expected = BackupValidationException::class)
@@ -326,5 +360,73 @@ class TuitionFeeTrackerUnitTest {
         assertEquals("1500.5", CurrencyUtils.paiseToEditableRupees(150050L))
         assertEquals("₹1,500", CurrencyUtils.formatPaise(150000L))
         assertEquals("₹1,50,000.50", CurrencyUtils.formatPaise(15000050L))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun classFilter_showsAllBoardsForSelectedClassAcrossStudentsFeesAndReports() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            repository.addStudent(
+                StudentDraft("Rahul Sharma", "9876543210", "Class 10", "CBSE", 150000L, "2027-01-01", StudentStatus.ACTIVE)
+            )
+            repository.addStudent(
+                StudentDraft("Priya Das", "9812345678", "Class 10", "ICSE", 180000L, "2027-01-01", StudentStatus.ACTIVE)
+            )
+            repository.addStudent(
+                StudentDraft("Aman Roy", "9800000003", "Class 10", "WBBSE", 120000L, "2027-01-01", StudentStatus.ACTIVE)
+            )
+            repository.addStudent(
+                StudentDraft("Neha Sen", "9800000004", "Class 12", "ISC", 220000L, "2027-01-01", StudentStatus.ACTIVE)
+            )
+            val priyaFee = repository.getFeesForMonth(2027, 1).first { it.studentName == "Priya Das" }
+            repository.updateFeeStatus(priyaFee.feeId, FeeStatus.PAID)
+
+            val studentsVm = StudentsViewModel(repository)
+            val feesVm = FeesViewModel(repository, YearMonth.of(2027, 1))
+            val reportsVm = ReportsViewModel(repository, YearMonth.of(2027, 1))
+
+            val j1 = launch { studentsVm.uiState.collect {} }
+            val j2 = launch { feesVm.uiState.collect {} }
+            val j3 = launch { reportsVm.uiState.collect {} }
+
+            studentsVm.onClassFilterChange("Class 10")
+            feesVm.onClassFilterChange("Class 10")
+            reportsVm.onClassFilterChange("Class 10")
+            advanceUntilIdle()
+
+            // Students: all 3 Class 10 boards shown; Class 12 hidden.
+            assertEquals(3, studentsVm.uiState.value.students.size)
+            assertEquals(setOf("CBSE", "ICSE", "WBBSE"), studentsVm.uiState.value.students.map { it.board }.toSet())
+            assertEquals(4, studentsVm.uiState.value.allStudentsCount)
+
+            // Fees: all 3 Class 10 boards shown with scoped counts (1 paid, 2 unpaid).
+            assertEquals(3, feesVm.uiState.value.items.size)
+            assertEquals(1, feesVm.uiState.value.paidCount)
+            assertEquals(2, feesVm.uiState.value.unpaidCount)
+
+            // Reports: all 3 Class 10 boards shown with "(Board)" labels and scoped counts.
+            assertEquals(3, reportsVm.uiState.value.rows.size)
+            assertEquals(1, reportsVm.uiState.value.totalPaid)
+            assertEquals(2, reportsVm.uiState.value.totalUnpaid)
+            assertTrue(reportsVm.uiState.value.rows.any { it.classGrade == "Class 10 (CBSE)" })
+            assertTrue(reportsVm.uiState.value.rows.any { it.classGrade == "Class 10 (ICSE)" })
+            assertTrue(reportsVm.uiState.value.rows.any { it.classGrade == "Class 10 (WBBSE)" })
+            assertEquals("PHYSY_Report_Class10_Jan_2027.pdf", reportsVm.suggestedFileName("pdf"))
+
+            // Academic options range strictly from Class 8 to Class 12.
+            assertEquals(
+                listOf("Class 8", "Class 9", "Class 10", "Class 11", "Class 12"),
+                AcademicOptions.CLASS_OPTIONS
+            )
+
+            j1.cancel()
+            j2.cancel()
+            j3.cancel()
+            advanceUntilIdle()
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 }
