@@ -7,7 +7,7 @@ import com.example.tuitionfeetracker.data.entity.StudentStatus
 import com.example.tuitionfeetracker.data.repository.AppSettings
 import kotlinx.serialization.Serializable
 
-const val CURRENT_BACKUP_VERSION = 1
+const val CURRENT_BACKUP_VERSION = 2
 
 @Serializable
 data class BackupPayload(
@@ -46,6 +46,7 @@ data class StudentBackupDto(
     val name: String,
     val mobileNumber: String,
     val classGrade: String,
+    val board: String = "",
     val monthlyFeePaise: Long,
     val joiningDate: String,
     val status: String,
@@ -57,6 +58,7 @@ data class StudentBackupDto(
         name = name.trim(),
         mobileNumber = mobileNumber.trim(),
         classGrade = classGrade.trim(),
+        board = board.trim(),
         monthlyFeePaise = monthlyFeePaise,
         joiningDate = joiningDate.trim(),
         status = StudentStatus.fromStringOrNull(status)
@@ -71,6 +73,7 @@ data class StudentBackupDto(
             name = entity.name,
             mobileNumber = entity.mobileNumber,
             classGrade = entity.classGrade,
+            board = entity.board,
             monthlyFeePaise = entity.monthlyFeePaise,
             joiningDate = entity.joiningDate,
             status = entity.status.name,
