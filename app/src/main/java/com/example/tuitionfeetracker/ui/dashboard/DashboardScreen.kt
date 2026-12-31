@@ -60,6 +60,7 @@ import com.example.tuitionfeetracker.ui.components.SectionHeader
 import com.example.tuitionfeetracker.ui.components.StudentInitialAvatar
 import com.example.tuitionfeetracker.ui.theme.TuitionFeeTrackerTheme
 import com.example.tuitionfeetracker.ui.theme.TuitionTheme
+import com.example.tuitionfeetracker.utils.AcademicOptions
 import com.example.tuitionfeetracker.utils.CurrencyUtils
 import com.example.tuitionfeetracker.utils.DateUtils
 import com.example.tuitionfeetracker.viewmodel.DashboardUiState
@@ -517,7 +518,7 @@ private fun RecentUpdateCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${item.classGrade}  •  ${DateUtils.formatShortMonthYear(item.feeMonth, item.feeYear)}",
+                    text = "${AcademicOptions.formatClassAndBoard(item.classGrade, item.board)}  •  ${DateUtils.formatShortMonthYear(item.feeMonth, item.feeYear)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -560,7 +561,8 @@ private fun DashboardPreview() {
                         studentId = 1,
                         studentName = "Rahul Sharma",
                         mobileNumber = "9876543210",
-                        classGrade = "Class 8",
+                        classGrade = "Class 10",
+                        board = "CBSE",
                         studentStatus = StudentStatus.ACTIVE,
                         feeMonth = 12,
                         feeYear = 2026,
