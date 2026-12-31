@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.tuitionfeetracker.data.entity.FeeStatus
 import com.example.tuitionfeetracker.ui.components.AppCard
+import com.example.tuitionfeetracker.ui.components.ClassFilterDropdown
 import com.example.tuitionfeetracker.ui.components.EmptyStateView
 import com.example.tuitionfeetracker.ui.components.FeeStatusBadge
 import com.example.tuitionfeetracker.ui.components.MonthYearPickerDialog
@@ -96,6 +99,7 @@ fun ReportsRoute(
         onNextMonth = viewModel::nextMonth,
         onSelectMonthYear = viewModel::selectMonthYear,
         onSearchQueryChange = viewModel::onSearchQueryChange,
+        onClassFilterChange = viewModel::onClassFilterChange,
         onFilterChange = viewModel::onFilterChange,
         onExportPdfClick = {
             pdfLauncher.launch(viewModel.suggestedFileName("pdf"))
@@ -114,6 +118,7 @@ fun ReportsScreen(
     onNextMonth: () -> Unit,
     onSelectMonthYear: (Int, Int) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onClassFilterChange: (String?) -> Unit,
     onFilterChange: (ReportFilter) -> Unit,
     onExportPdfClick: () -> Unit,
     onExportCsvClick: () -> Unit,
@@ -197,24 +202,34 @@ fun ReportsScreen(
                 SearchInputField(
                     query = state.searchQuery,
                     onQueryChange = onSearchQueryChange,
-                    placeholder = "Search student name"
+                    placeholder = "Search student name or board"
                 )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ReportFilter.entries.forEach { filter ->
-                        FilterChip(
-                            selected = state.selectedFilter == filter,
-                            onClick = { onFilterChange(filter) },
-                            label = { Text(filter.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            shape = RoundedCornerShape(50)
-                        )
+                    ClassFilterDropdown(
+                        selectedClass = state.selectedClass,
+                        onClassSelected = onClassFilterChange
+                    )
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(ReportFilter.entries) { filter ->
+                            FilterChip(
+                                selected = state.selectedFilter == filter,
+                                onClick = { onFilterChange(filter) },
+                                label = { Text(filter.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                shape = RoundedCornerShape(50)
+                            )
+                        }
                     }
                 }
 
@@ -293,19 +308,19 @@ fun ReportsScreen(
                             text = "Student Name",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.weight(0.46f)
+                            modifier = Modifier.weight(0.38f)
                         )
                         Text(
                             text = "Class",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.weight(0.28f)
+                            modifier = Modifier.weight(0.35f)
                         )
                         Text(
                             text = "Fee Status",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.weight(0.26f)
+                            modifier = Modifier.weight(0.27f)
                         )
                     }
 
@@ -329,7 +344,7 @@ fun ReportsScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(0.46f).padding(end = 6.dp)
+                                    modifier = Modifier.weight(0.38f).padding(end = 6.dp)
                                 )
                                 Text(
                                     text = row.classGrade,
@@ -337,9 +352,9 @@ fun ReportsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(0.28f).padding(end = 6.dp)
+                                    modifier = Modifier.weight(0.35f).padding(end = 6.dp)
                                 )
-                                Box(modifier = Modifier.weight(0.26f)) {
+                                Box(modifier = Modifier.weight(0.27f)) {
                                     FeeStatusBadge(status = row.feeStatus, compact = true)
                                 }
                             }
@@ -398,10 +413,11 @@ private fun ReportsPreview() {
                 selectedMonth = 1,
                 selectedYear = 2027,
                 rows = listOf(
-                    SimpleReportRow("Rahul Sharma", "Class 8", FeeStatus.PAID),
-                    SimpleReportRow("Priya Das", "Class 10", FeeStatus.UNPAID),
-                    SimpleReportRow("Aman Roy", "Class 7", FeeStatus.PAID)
+                    SimpleReportRow("Rahul Sharma", "Class 10 (CBSE)", FeeStatus.PAID),
+                    SimpleReportRow("Priya Das", "Class 10 (ICSE)", FeeStatus.UNPAID),
+                    SimpleReportRow("Aman Roy", "Class 10 (WBBSE)", FeeStatus.PAID)
                 ),
+                selectedClass = "Class 10",
                 totalPaid = 2,
                 totalUnpaid = 1,
                 isLoading = false
@@ -410,6 +426,7 @@ private fun ReportsPreview() {
             onNextMonth = {},
             onSelectMonthYear = { _, _ -> },
             onSearchQueryChange = {},
+            onClassFilterChange = {},
             onFilterChange = {},
             onExportPdfClick = {},
             onExportCsvClick = {},
