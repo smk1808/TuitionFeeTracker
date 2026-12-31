@@ -54,12 +54,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.tuitionfeetracker.data.entity.StudentEntity
 import com.example.tuitionfeetracker.data.entity.StudentStatus
 import com.example.tuitionfeetracker.ui.components.AppCard
+import com.example.tuitionfeetracker.ui.components.ClassFilterDropdown
 import com.example.tuitionfeetracker.ui.components.DeleteStudentProtectionDialog
 import com.example.tuitionfeetracker.ui.components.EmptyStateView
 import com.example.tuitionfeetracker.ui.components.SearchInputField
 import com.example.tuitionfeetracker.ui.components.StudentInitialAvatar
 import com.example.tuitionfeetracker.ui.components.StudentStatusBadge
 import com.example.tuitionfeetracker.ui.theme.TuitionFeeTrackerTheme
+import com.example.tuitionfeetracker.utils.AcademicOptions
 import com.example.tuitionfeetracker.utils.CurrencyUtils
 import com.example.tuitionfeetracker.utils.DateUtils
 import com.example.tuitionfeetracker.viewmodel.StudentFilter
@@ -77,6 +79,7 @@ fun StudentsRoute(
     StudentsScreen(
         state = state,
         onSearchQueryChange = viewModel::onSearchQueryChange,
+        onClassFilterChange = viewModel::onClassFilterChange,
         onFilterChange = viewModel::onFilterChange,
         onAddStudentClick = onAddStudentClick,
         onStudentClick = onStudentClick,
@@ -94,6 +97,7 @@ fun StudentsRoute(
 fun StudentsScreen(
     state: StudentsUiState,
     onSearchQueryChange: (String) -> Unit,
+    onClassFilterChange: (String?) -> Unit,
     onFilterChange: (StudentFilter) -> Unit,
     onAddStudentClick: () -> Unit,
     onStudentClick: (Long) -> Unit,
@@ -177,33 +181,44 @@ fun StudentsScreen(
             SearchInputField(
                 query = state.searchQuery,
                 onQueryChange = onSearchQueryChange,
-                placeholder = "Search by student name or mobile number",
+                placeholder = "Search by name, mobile, or board",
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val filterCounts = listOf(
-                    StudentFilter.ALL to state.totalCount,
-                    StudentFilter.ACTIVE to state.activeCount,
-                    StudentFilter.INACTIVE to state.inactiveCount
+                ClassFilterDropdown(
+                    selectedClass = state.selectedClass,
+                    onClassSelected = onClassFilterChange
                 )
-                items(filterCounts) { (filter, count) ->
-                    val selected = state.selectedFilter == filter
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onFilterChange(filter) },
-                        label = { Text("${filter.label} ($count)") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        shape = RoundedCornerShape(50)
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(end = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val filterCounts = listOf(
+                        StudentFilter.ALL to state.totalCount,
+                        StudentFilter.ACTIVE to state.activeCount,
+                        StudentFilter.INACTIVE to state.inactiveCount
                     )
+                    items(filterCounts) { (filter, count) ->
+                        val selected = state.selectedFilter == filter
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onFilterChange(filter) },
+                            label = { Text("${filter.label} ($count)") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            shape = RoundedCornerShape(50)
+                        )
+                    }
                 }
             }
 
@@ -214,17 +229,34 @@ fun StudentsScreen(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    val noStudentsAtAll = state.totalCount == 0
+                    val noStudentsAtAll = state.allStudentsCount == 0
                     EmptyStateView(
                         icon = Icons.Rounded.PeopleOutline,
-                        title = if (noStudentsAtAll) "No students added yet" else "No matching students",
-                        subtitle = if (noStudentsAtAll) {
-                            "Register your tuition students to track their monthly fee status."
-                        } else {
-                            "Try a different name, mobile number, or status filter."
+                        title = when {
+                            noStudentsAtAll -> "No students added yet"
+                            state.selectedClass != null && state.totalCount == 0 ->
+                                "No students in ${state.selectedClass}"
+                            else -> "No matching students"
                         },
-                        actionLabel = if (noStudentsAtAll) "Add First Student" else null,
-                        onAction = if (noStudentsAtAll) onAddStudentClick else null
+                        subtitle = when {
+                            noStudentsAtAll ->
+                                "Register your tuition students to track their monthly fee status."
+                            state.selectedClass != null && state.totalCount == 0 ->
+                                "Add a ${state.selectedClass} student or switch to All Classes."
+                            else -> "Try a different name, mobile number, board, or filter."
+                        },
+                        actionLabel = when {
+                            noStudentsAtAll -> "Add First Student"
+                            state.selectedClass != null && state.totalCount == 0 -> "Show All Classes"
+                            else -> null
+                        },
+                        onAction = when {
+                            noStudentsAtAll -> onAddStudentClick
+                            state.selectedClass != null && state.totalCount == 0 -> {
+                                { onClassFilterChange(null) }
+                            }
+                            else -> null
+                        }
                     )
                 }
             } else {
@@ -292,7 +324,7 @@ private fun StudentRowCard(
                 }
 
                 Text(
-                    text = "${student.classGrade}  •  ${CurrencyUtils.formatPaise(student.monthlyFeePaise)}/mo",
+                    text = "${AcademicOptions.formatClassAndBoard(student.classGrade, student.board)}  •  ${CurrencyUtils.formatPaise(student.monthlyFeePaise)}/mo",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
@@ -399,7 +431,8 @@ private fun StudentsPreview() {
                         id = 1,
                         name = "Rahul Sharma",
                         mobileNumber = "9876543210",
-                        classGrade = "Class 8",
+                        classGrade = "Class 10",
+                        board = "CBSE",
                         monthlyFeePaise = 150000L,
                         joiningDate = "2026-10-01",
                         status = StudentStatus.ACTIVE,
@@ -411,6 +444,7 @@ private fun StudentsPreview() {
                         name = "Priya Das",
                         mobileNumber = "9812345678",
                         classGrade = "Class 10",
+                        board = "ICSE",
                         monthlyFeePaise = 200000L,
                         joiningDate = "2026-09-15",
                         status = StudentStatus.INACTIVE,
@@ -418,12 +452,15 @@ private fun StudentsPreview() {
                         updatedAt = 1L
                     )
                 ),
+                allStudentsCount = 2,
                 totalCount = 2,
                 activeCount = 1,
                 inactiveCount = 1,
+                selectedClass = "Class 10",
                 isLoading = false
             ),
             onSearchQueryChange = {},
+            onClassFilterChange = {},
             onFilterChange = {},
             onAddStudentClick = {},
             onStudentClick = {},
