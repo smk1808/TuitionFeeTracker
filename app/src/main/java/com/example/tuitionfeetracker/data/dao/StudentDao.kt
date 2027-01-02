@@ -38,8 +38,14 @@ interface StudentDao {
     @Query("UPDATE students SET status = :status, updatedAt = :updatedAt WHERE id = :studentId")
     suspend fun updateStudentStatus(studentId: Long, status: StudentStatus, updatedAt: Long)
 
+    @Query("UPDATE students SET status = :status, updatedAt = :updatedAt WHERE id IN (:studentIds)")
+    suspend fun updateStudentsStatus(studentIds: List<Long>, status: StudentStatus, updatedAt: Long)
+
     @Query("DELETE FROM students WHERE id = :studentId")
     suspend fun deleteStudentById(studentId: Long)
+
+    @Query("DELETE FROM students WHERE id IN (:studentIds)")
+    suspend fun deleteStudentsByIds(studentIds: List<Long>)
 
     @Query("DELETE FROM students")
     suspend fun deleteAllStudents()
