@@ -70,6 +70,12 @@ class RoomTuitionRepository(
     override suspend fun countFeesForStudent(studentId: Long): Int =
         monthlyFeeDao.countFeesForStudent(studentId)
 
+    override suspend fun countFeesForStudents(studentIds: Collection<Long>): Int {
+        val ids = studentIds.distinct()
+        if (ids.isEmpty()) return 0
+        return monthlyFeeDao.countFeesForStudents(ids)
+    }
+
     override suspend fun addStudent(draft: StudentDraft): Long = transactionRunner.run {
         val now = clock()
         val entity = StudentEntity(
@@ -189,6 +195,43 @@ class RoomTuitionRepository(
             }
         }
 
+    override suspend fun setStudentsStatus(
+        studentIds: Collection<Long>,
+        status: StudentStatus
+    ) = transactionRunner.run {
+        val ids = studentIds.distinct()
+        if (ids.isEmpty()) return@run
+        val now = clock()
+        studentDao.updateStudentsStatus(ids, status, now)
+        if (status == StudentStatus.ACTIVE) {
+            val currentYm = currentYearMonthProvider()
+            val candidates = ids.mapNotNull { id ->
+                val student = studentDao.getStudentById(id) ?: return@mapNotNull null
+                if (!DateUtils.isEligibleForFeeMonth(
+                        student.joiningDate,
+                        currentYm.monthValue,
+                        currentYm.year
+                    )
+                ) {
+                    return@mapNotNull null
+                }
+                MonthlyFeeEntity(
+                    studentId = student.id,
+                    feeMonth = currentYm.monthValue,
+                    feeYear = currentYm.year,
+                    expectedFeePaise = student.monthlyFeePaise,
+                    status = FeeStatus.UNPAID,
+                    paidDate = null,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            }
+            if (candidates.isNotEmpty()) {
+                monthlyFeeDao.insertFeesIgnore(candidates)
+            }
+        }
+    }
+
     override suspend fun deleteStudentIfNoHistory(studentId: Long): DeleteStudentResult =
         transactionRunner.run {
             studentDao.getStudentById(studentId) ?: return@run DeleteStudentResult.NotFound
@@ -199,6 +242,15 @@ class RoomTuitionRepository(
                 studentDao.deleteStudentById(studentId)
                 DeleteStudentResult.Deleted
             }
+        }
+
+    override suspend fun deleteStudentsPermanently(studentIds: Collection<Long>): Int =
+        transactionRunner.run {
+            val ids = studentIds.distinct()
+            if (ids.isEmpty()) return@run 0
+            monthlyFeeDao.deleteFeesForStudents(ids)
+            studentDao.deleteStudentsByIds(ids)
+            ids.size
         }
 
     override suspend fun generateMonthlyFees(month: Int, year: Int): Int =
