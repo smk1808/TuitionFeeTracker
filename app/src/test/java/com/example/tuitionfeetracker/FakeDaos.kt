@@ -96,11 +96,30 @@ class FakeStudentDao(private val db: FakeDatabaseState) : StudentDao {
         }
     }
 
+    override suspend fun updateStudentsStatus(
+        studentIds: List<Long>,
+        status: StudentStatus,
+        updatedAt: Long
+    ) {
+        val idSet = studentIds.toSet()
+        db.students.value = db.students.value.map {
+            if (it.id in idSet) it.copy(status = status, updatedAt = updatedAt) else it
+        }
+    }
+
     override suspend fun deleteStudentById(studentId: Long) {
         if (db.fees.value.any { it.studentId == studentId }) {
             throw IllegalStateException("FOREIGN KEY constraint failed (RESTRICT)")
         }
         db.students.value = db.students.value.filterNot { it.id == studentId }
+    }
+
+    override suspend fun deleteStudentsByIds(studentIds: List<Long>) {
+        val idSet = studentIds.toSet()
+        if (db.fees.value.any { it.studentId in idSet }) {
+            throw IllegalStateException("FOREIGN KEY constraint failed (RESTRICT)")
+        }
+        db.students.value = db.students.value.filterNot { it.id in idSet }
     }
 
     override suspend fun deleteAllStudents() {
@@ -163,6 +182,11 @@ class FakeMonthlyFeeDao(private val db: FakeDatabaseState) : MonthlyFeeDao {
 
     override suspend fun countFeesForStudent(studentId: Long): Int =
         db.fees.value.count { it.studentId == studentId }
+
+    override suspend fun countFeesForStudents(studentIds: List<Long>): Int {
+        val idSet = studentIds.toSet()
+        return db.fees.value.count { it.studentId in idSet }
+    }
 
     override suspend fun getFeeById(feeId: Long): MonthlyFeeEntity? =
         db.fees.value.firstOrNull { it.id == feeId }
@@ -271,6 +295,11 @@ class FakeMonthlyFeeDao(private val db: FakeDatabaseState) : MonthlyFeeDao {
                 it
             }
         }
+    }
+
+    override suspend fun deleteFeesForStudents(studentIds: List<Long>) {
+        val idSet = studentIds.toSet()
+        db.fees.value = db.fees.value.filterNot { it.studentId in idSet }
     }
 
     override suspend fun deleteAllFees() {
