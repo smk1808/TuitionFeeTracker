@@ -36,11 +36,19 @@ interface TuitionRepository {
     suspend fun getAllFees(): List<MonthlyFeeEntity>
     suspend fun getFeesForMonth(year: Int, month: Int): List<MonthlyFeeWithStudent>
     suspend fun countFeesForStudent(studentId: Long): Int
+    suspend fun countFeesForStudents(studentIds: Collection<Long>): Int
 
     suspend fun addStudent(draft: StudentDraft): Long
     suspend fun updateStudent(studentId: Long, draft: StudentDraft)
     suspend fun setStudentStatus(studentId: Long, status: StudentStatus)
+    suspend fun setStudentsStatus(studentIds: Collection<Long>, status: StudentStatus)
     suspend fun deleteStudentIfNoHistory(studentId: Long): DeleteStudentResult
+
+    /**
+     * Permanently deletes the specified student(s) and any associated monthly fee history
+     * inside a single atomic transaction. Returns the number of students requested for deletion.
+     */
+    suspend fun deleteStudentsPermanently(studentIds: Collection<Long>): Int
 
     /**
      * Safely and idempotently generates UNPAID monthly fee records for eligible active students.
