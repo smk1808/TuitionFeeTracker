@@ -76,6 +76,9 @@ interface MonthlyFeeDao {
     @Query("SELECT COUNT(*) FROM monthly_fees WHERE studentId = :studentId")
     suspend fun countFeesForStudent(studentId: Long): Int
 
+    @Query("SELECT COUNT(*) FROM monthly_fees WHERE studentId IN (:studentIds)")
+    suspend fun countFeesForStudents(studentIds: List<Long>): Int
+
     @Query("SELECT * FROM monthly_fees WHERE id = :feeId LIMIT 1")
     suspend fun getFeeById(feeId: Long): MonthlyFeeEntity?
 
@@ -182,6 +185,9 @@ interface MonthlyFeeDao {
         year: Int,
         expectedFeePaise: Long
     )
+
+    @Query("DELETE FROM monthly_fees WHERE studentId IN (:studentIds)")
+    suspend fun deleteFeesForStudents(studentIds: List<Long>)
 
     @Query("DELETE FROM monthly_fees")
     suspend fun deleteAllFees()
