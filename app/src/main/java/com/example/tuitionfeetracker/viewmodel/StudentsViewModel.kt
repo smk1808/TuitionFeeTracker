@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.tuitionfeetracker.data.entity.StudentEntity
 import com.example.tuitionfeetracker.data.entity.StudentStatus
-import com.example.tuitionfeetracker.data.repository.DeleteStudentResult
 import com.example.tuitionfeetracker.data.repository.TuitionRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,8 +18,8 @@ enum class StudentFilter(val label: String) {
     INACTIVE("Inactive")
 }
 
-data class DeleteStudentDialogState(
-    val student: StudentEntity,
+data class DeleteStudentsDialogState(
+    val students: List<StudentEntity>,
     val feeRecordCount: Int
 )
 
@@ -33,16 +32,28 @@ data class StudentsUiState(
     val searchQuery: String = "",
     val selectedClass: String? = null,
     val selectedFilter: StudentFilter = StudentFilter.ALL,
-    val deleteDialog: DeleteStudentDialogState? = null,
+    val selectedStudentIds: Set<Long> = emptySet(),
+    val areAllVisibleSelected: Boolean = false,
+    val deleteDialog: DeleteStudentsDialogState? = null,
     val userMessage: String? = null,
     val isLoading: Boolean = true
-)
+) {
+    val selectedCount: Int get() = selectedStudentIds.size
+    val isSelectionMode: Boolean get() = selectedStudentIds.isNotEmpty()
+}
 
 private data class StudentsControlsState(
     val query: String,
     val selectedClass: String?,
     val filter: StudentFilter,
-    val dialog: DeleteStudentDialogState?,
+    val selectedIds: Set<Long>,
+    val dialog: DeleteStudentsDialogState?,
+    val message: String?
+)
+
+private data class StudentsSelectionState(
+    val selectedIds: Set<Long>,
+    val dialog: DeleteStudentsDialogState?,
     val message: String?
 )
 
@@ -53,23 +64,41 @@ class StudentsViewModel(
     private val searchQuery = MutableStateFlow("")
     private val selectedClass = MutableStateFlow<String?>(null)
     private val selectedFilter = MutableStateFlow(StudentFilter.ALL)
-    private val deleteDialog = MutableStateFlow<DeleteStudentDialogState?>(null)
+    private val selectedStudentIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val deleteDialog = MutableStateFlow<DeleteStudentsDialogState?>(null)
     private val userMessage = MutableStateFlow<String?>(null)
+
+    private val selectionFlow = combine(
+        selectedStudentIds,
+        deleteDialog,
+        userMessage
+    ) { ids, dialog, message ->
+        StudentsSelectionState(ids, dialog, message)
+    }
 
     private val controlsFlow = combine(
         searchQuery,
         selectedClass,
         selectedFilter,
-        deleteDialog,
-        userMessage
-    ) { query, classFilter, filter, dialog, message ->
-        StudentsControlsState(query, classFilter, filter, dialog, message)
+        selectionFlow
+    ) { query, classFilter, filter, selection ->
+        StudentsControlsState(
+            query = query,
+            selectedClass = classFilter,
+            filter = filter,
+            selectedIds = selection.selectedIds,
+            dialog = selection.dialog,
+            message = selection.message
+        )
     }
 
     val uiState: StateFlow<StudentsUiState> = combine(
         repository.observeAllStudents(),
         controlsFlow
     ) { allStudents, controls ->
+        val validIds = allStudents.map { it.id }.toSet()
+        val prunedSelectedIds = controls.selectedIds.intersect(validIds)
+
         // Filter by selected class across ALL boards.
         val classScoped = if (controls.selectedClass == null) {
             allStudents
@@ -94,6 +123,9 @@ class StudentsViewModel(
             matchesStatus && matchesQuery
         }
 
+        val visibleIds = filtered.map { it.id }.toSet()
+        val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in prunedSelectedIds }
+
         StudentsUiState(
             students = filtered,
             allStudentsCount = allStudents.size,
@@ -103,6 +135,8 @@ class StudentsViewModel(
             searchQuery = controls.query,
             selectedClass = controls.selectedClass,
             selectedFilter = controls.filter,
+            selectedStudentIds = prunedSelectedIds,
+            areAllVisibleSelected = allVisibleSelected,
             deleteDialog = controls.dialog,
             userMessage = controls.message,
             isLoading = false
@@ -125,6 +159,30 @@ class StudentsViewModel(
         selectedFilter.value = filter
     }
 
+    fun toggleStudentSelection(studentId: Long) {
+        val current = selectedStudentIds.value
+        selectedStudentIds.value = if (studentId in current) {
+            current - studentId
+        } else {
+            current + studentId
+        }
+    }
+
+    fun toggleSelectAllVisible() {
+        val visibleIds = uiState.value.students.map { it.id }.toSet()
+        if (visibleIds.isEmpty()) return
+        val current = selectedStudentIds.value
+        selectedStudentIds.value = if (visibleIds.all { it in current }) {
+            current - visibleIds
+        } else {
+            current + visibleIds
+        }
+    }
+
+    fun clearSelection() {
+        selectedStudentIds.value = emptySet()
+    }
+
     fun toggleStudentStatus(student: StudentEntity) {
         val nextStatus = if (student.status == StudentStatus.ACTIVE) {
             StudentStatus.INACTIVE
@@ -140,7 +198,28 @@ class StudentsViewModel(
     fun requestDeleteStudent(student: StudentEntity) {
         viewModelScope.launch {
             val feeCount = repository.countFeesForStudent(student.id)
-            deleteDialog.value = DeleteStudentDialogState(student = student, feeRecordCount = feeCount)
+            deleteDialog.value = DeleteStudentsDialogState(
+                students = listOf(student),
+                feeRecordCount = feeCount
+            )
+        }
+    }
+
+    fun requestDeleteSelected() {
+        val selectedIds = uiState.value.selectedStudentIds
+        if (selectedIds.isEmpty()) return
+        viewModelScope.launch {
+            val allStudents = repository.getAllStudents()
+            val selectedStudents = allStudents.filter { it.id in selectedIds }
+            if (selectedStudents.isEmpty()) {
+                selectedStudentIds.value = emptySet()
+                return@launch
+            }
+            val feeCount = repository.countFeesForStudents(selectedStudents.map { it.id })
+            deleteDialog.value = DeleteStudentsDialogState(
+                students = selectedStudents,
+                feeRecordCount = feeCount
+            )
         }
     }
 
@@ -148,31 +227,33 @@ class StudentsViewModel(
         deleteDialog.value = null
     }
 
-    fun confirmDeleteStudent() {
+    fun confirmDeleteStudents() {
         val pending = deleteDialog.value ?: return
+        val ids = pending.students.map { it.id }
         viewModelScope.launch {
-            when (val result = repository.deleteStudentIfNoHistory(pending.student.id)) {
-                is DeleteStudentResult.Deleted -> {
-                    userMessage.value = "${pending.student.name} deleted."
-                }
-                is DeleteStudentResult.HasFeeHistory -> {
-                    userMessage.value =
-                        "Cannot delete ${pending.student.name}: ${result.feeRecordCount} fee record(s) exist. Mark inactive to keep history."
-                }
-                is DeleteStudentResult.NotFound -> {
-                    userMessage.value = "Student no longer exists."
-                }
-            }
+            val deletedCount = repository.deleteStudentsPermanently(ids)
+            selectedStudentIds.value = selectedStudentIds.value - ids.toSet()
             deleteDialog.value = null
+            userMessage.value = if (deletedCount == 1) {
+                "${pending.students.first().name} deleted."
+            } else {
+                "$deletedCount students deleted."
+            }
         }
     }
 
     fun deactivateFromDeleteDialog() {
         val pending = deleteDialog.value ?: return
+        val ids = pending.students.map { it.id }
         viewModelScope.launch {
-            repository.setStudentStatus(pending.student.id, StudentStatus.INACTIVE)
-            userMessage.value = "${pending.student.name} marked Inactive. Fee history preserved."
+            repository.setStudentsStatus(ids, StudentStatus.INACTIVE)
+            selectedStudentIds.value = selectedStudentIds.value - ids.toSet()
             deleteDialog.value = null
+            userMessage.value = if (pending.students.size == 1) {
+                "${pending.students.first().name} marked Inactive. Fee history preserved."
+            } else {
+                "${pending.students.size} students marked Inactive. Fee history preserved."
+            }
         }
     }
 
