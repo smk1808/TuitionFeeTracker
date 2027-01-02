@@ -429,4 +429,75 @@ class TuitionFeeTrackerUnitTest {
             Dispatchers.resetMain()
         }
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun multiSelectAndDelete_supportsSingleSelectAllVisibleAndPermanentDelete() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val s1 = repository.addStudent(
+                StudentDraft("Rahul Sharma", "9876543210", "Class 10", "CBSE", 150000L, "2027-01-01", StudentStatus.ACTIVE)
+            )
+            val s2 = repository.addStudent(
+                StudentDraft("Priya Das", "9812345678", "Class 10", "ICSE", 180000L, "2027-01-01", StudentStatus.ACTIVE)
+            )
+            val s3 = repository.addStudent(
+                StudentDraft("Neha Sen", "9800000004", "Class 12", "ISC", 220000L, "2027-01-01", StudentStatus.ACTIVE)
+            )
+
+            // Every active student starts with 1 auto-generated Jan 2027 fee record.
+            assertEquals(3, repository.getAllFees().size)
+
+            val studentsVm = StudentsViewModel(repository)
+            val collectorJob = launch { studentsVm.uiState.collect {} }
+
+            // Filter Class 10 -> Select All should select ONLY s1 & s2 (not Class 12 s3).
+            studentsVm.onClassFilterChange("Class 10")
+            advanceUntilIdle()
+            studentsVm.toggleSelectAllVisible()
+            advanceUntilIdle()
+            assertEquals(setOf(s1, s2), studentsVm.uiState.value.selectedStudentIds)
+            assertTrue(studentsVm.uiState.value.areAllVisibleSelected)
+
+            // Toggle Select All again -> unselects s1 & s2.
+            studentsVm.toggleSelectAllVisible()
+            advanceUntilIdle()
+            assertTrue(studentsVm.uiState.value.selectedStudentIds.isEmpty())
+
+            // Select s1 & s2 individually, open bulk delete dialog, confirm permanent delete.
+            studentsVm.toggleStudentSelection(s1)
+            studentsVm.toggleStudentSelection(s2)
+            advanceUntilIdle()
+            assertEquals(2, studentsVm.uiState.value.selectedCount)
+
+            studentsVm.requestDeleteSelected()
+            advanceUntilIdle()
+            assertEquals(2, studentsVm.uiState.value.deleteDialog?.students?.size)
+            assertEquals(2, studentsVm.uiState.value.deleteDialog?.feeRecordCount)
+
+            studentsVm.confirmDeleteStudents()
+            advanceUntilIdle()
+
+            // s1, s2 and their fees are removed; Class 12 s3 and its fee remain untouched.
+            assertEquals(listOf(s3), repository.getAllStudents().map { it.id })
+            assertEquals(1, repository.getAllFees().size)
+            assertEquals(s3, repository.getAllFees().first().studentId)
+            assertTrue(studentsVm.uiState.value.selectedStudentIds.isEmpty())
+
+            // Requesting delete on s3 and choosing Mark Inactive preserves its fee record.
+            val neha = repository.getStudentById(s3)!!
+            studentsVm.requestDeleteStudent(neha)
+            advanceUntilIdle()
+            studentsVm.deactivateFromDeleteDialog()
+            advanceUntilIdle()
+            assertEquals(StudentStatus.INACTIVE, repository.getStudentById(s3)?.status)
+            assertEquals(1, repository.countFeesForStudent(s3))
+
+            collectorJob.cancel()
+            advanceUntilIdle()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 }
