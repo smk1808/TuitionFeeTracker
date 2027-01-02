@@ -1,5 +1,7 @@
 package com.example.tuitionfeetracker.ui.students
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +14,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
@@ -25,6 +29,10 @@ import androidx.compose.material.icons.rounded.PeopleOutline
 import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -53,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.tuitionfeetracker.data.entity.StudentEntity
 import com.example.tuitionfeetracker.data.entity.StudentStatus
-import com.example.tuitionfeetracker.ui.components.AppCard
 import com.example.tuitionfeetracker.ui.components.ClassFilterDropdown
 import com.example.tuitionfeetracker.ui.components.DeleteStudentProtectionDialog
 import com.example.tuitionfeetracker.ui.components.EmptyStateView
@@ -61,6 +68,7 @@ import com.example.tuitionfeetracker.ui.components.SearchInputField
 import com.example.tuitionfeetracker.ui.components.StudentInitialAvatar
 import com.example.tuitionfeetracker.ui.components.StudentStatusBadge
 import com.example.tuitionfeetracker.ui.theme.TuitionFeeTrackerTheme
+import com.example.tuitionfeetracker.ui.theme.TuitionTheme
 import com.example.tuitionfeetracker.utils.AcademicOptions
 import com.example.tuitionfeetracker.utils.CurrencyUtils
 import com.example.tuitionfeetracker.utils.DateUtils
@@ -81,13 +89,17 @@ fun StudentsRoute(
         onSearchQueryChange = viewModel::onSearchQueryChange,
         onClassFilterChange = viewModel::onClassFilterChange,
         onFilterChange = viewModel::onFilterChange,
+        onToggleSelectStudent = viewModel::toggleStudentSelection,
+        onToggleSelectAll = viewModel::toggleSelectAllVisible,
+        onClearSelection = viewModel::clearSelection,
+        onRequestDeleteSelected = viewModel::requestDeleteSelected,
         onAddStudentClick = onAddStudentClick,
         onStudentClick = onStudentClick,
         onEditStudentClick = onEditStudentClick,
         onToggleStatus = viewModel::toggleStudentStatus,
         onRequestDelete = viewModel::requestDeleteStudent,
         onDismissDelete = viewModel::dismissDeleteDialog,
-        onConfirmDelete = viewModel::confirmDeleteStudent,
+        onConfirmDelete = viewModel::confirmDeleteStudents,
         onDeactivateInstead = viewModel::deactivateFromDeleteDialog,
         onClearMessage = viewModel::clearMessage
     )
@@ -99,6 +111,10 @@ fun StudentsScreen(
     onSearchQueryChange: (String) -> Unit,
     onClassFilterChange: (String?) -> Unit,
     onFilterChange: (StudentFilter) -> Unit,
+    onToggleSelectStudent: (Long) -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onRequestDeleteSelected: () -> Unit,
     onAddStudentClick: () -> Unit,
     onStudentClick: (Long) -> Unit,
     onEditStudentClick: (Long) -> Unit,
@@ -121,7 +137,8 @@ fun StudentsScreen(
 
     state.deleteDialog?.let { dialog ->
         DeleteStudentProtectionDialog(
-            studentName = dialog.student.name,
+            studentName = dialog.students.firstOrNull()?.name.orEmpty(),
+            studentCount = dialog.students.size,
             feeRecordCount = dialog.feeRecordCount,
             onDismiss = onDismissDelete,
             onConfirmDelete = onConfirmDelete,
@@ -134,16 +151,18 @@ fun StudentsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onAddStudentClick,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "Add Student"
-                )
+            if (!state.isSelectionMode) {
+                FloatingActionButton(
+                    onClick = onAddStudentClick,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Add Student"
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -222,6 +241,19 @@ fun StudentsScreen(
                 }
             }
 
+            if (state.students.isNotEmpty() || state.isSelectionMode) {
+                Spacer(modifier = Modifier.height(8.dp))
+                SelectionActionBar(
+                    visibleCount = state.students.size,
+                    selectedCount = state.selectedCount,
+                    areAllVisibleSelected = state.areAllVisibleSelected,
+                    onToggleSelectAll = onToggleSelectAll,
+                    onDeleteSelected = onRequestDeleteSelected,
+                    onClearSelection = onClearSelection,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
 
             if (state.students.isEmpty()) {
@@ -262,13 +294,22 @@ fun StudentsScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 92.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 92.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(state.students, key = { it.id }) { student ->
+                        val isSelected = student.id in state.selectedStudentIds
                         StudentRowCard(
                             student = student,
-                            onClick = { onStudentClick(student.id) },
+                            isSelected = isSelected,
+                            onToggleSelect = { onToggleSelectStudent(student.id) },
+                            onClick = {
+                                if (state.isSelectionMode) {
+                                    onToggleSelectStudent(student.id)
+                                } else {
+                                    onStudentClick(student.id)
+                                }
+                            },
                             onEdit = { onEditStudentClick(student.id) },
                             onToggleStatus = { onToggleStatus(student) },
                             onDelete = { onRequestDelete(student) }
@@ -281,8 +322,118 @@ fun StudentsScreen(
 }
 
 @Composable
+private fun SelectionActionBar(
+    visibleCount: Int,
+    selectedCount: Int,
+    areAllVisibleSelected: Boolean,
+    onToggleSelectAll: () -> Unit,
+    onDeleteSelected: () -> Unit,
+    onClearSelection: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val hasSelection = selectedCount > 0
+    val containerColor = if (hasSelection) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val borderColor = if (hasSelection) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    } else {
+        TuitionTheme.semanticColors.cardBorder
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier
+                    .clickable(enabled = visibleCount > 0, onClick = onToggleSelectAll)
+                    .padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = areAllVisibleSelected,
+                    onCheckedChange = { onToggleSelectAll() },
+                    enabled = visibleCount > 0,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+                Text(
+                    text = when {
+                        hasSelection && areAllVisibleSelected -> "All selected ($selectedCount)"
+                        hasSelection -> "$selectedCount selected"
+                        else -> "Select All ($visibleCount)"
+                    },
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (hasSelection) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = if (hasSelection) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (hasSelection) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Button(
+                        onClick = onDeleteSelected,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Delete ($selectedCount)",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                    }
+                    IconButton(onClick = onClearSelection) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear selection",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StudentRowCard(
     student: StudentEntity,
+    isSelected: Boolean,
+    onToggleSelect: () -> Unit,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onToggleStatus: () -> Unit,
@@ -290,19 +441,44 @@ private fun StudentRowCard(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
-    AppCard(
-        onClick = onClick,
-        contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)
+    val cardBg = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val cardBorder = if (isSelected) {
+        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        BorderStroke(1.dp, TuitionTheme.semanticColors.cardBorder)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = cardBg,
+        border = cardBorder,
+        onClick = onClick
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Checkbox(
+                checked = isSelected,
+                onCheckedChange = { onToggleSelect() },
+                colors = CheckboxDefaults.colors(
+                    checkedColor = MaterialTheme.colorScheme.primary
+                )
+            )
+
             StudentInitialAvatar(
                 name = student.name,
-                isActive = student.status == StudentStatus.ACTIVE
+                isActive = student.status == StudentStatus.ACTIVE,
+                modifier = Modifier.size(40.dp)
             )
+
+            Spacer(modifier = Modifier.width(10.dp))
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -310,7 +486,7 @@ private fun StudentRowCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = student.name,
@@ -325,7 +501,7 @@ private fun StudentRowCard(
 
                 Text(
                     text = "${AcademicOptions.formatClassAndBoard(student.classGrade, student.board)}  •  ${CurrencyUtils.formatPaise(student.monthlyFeePaise)}/mo",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -339,11 +515,11 @@ private fun StudentRowCard(
                         imageVector = Icons.Rounded.Phone,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(12.dp)
                     )
                     Text(
-                        text = "${student.mobileNumber}  •  Joined ${DateUtils.formatDisplayDate(student.joiningDate)}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "${student.mobileNumber}  •  ${DateUtils.formatDisplayDate(student.joiningDate)}",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -351,12 +527,29 @@ private fun StudentRowCard(
                 }
             }
 
+            // Directly visible Delete button on every student row
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Delete ${student.name}",
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+
             Box {
-                IconButton(onClick = { menuExpanded = true }) {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.size(36.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
                         contentDescription = "More actions",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 DropdownMenu(
@@ -395,32 +588,13 @@ private fun StudentRowCard(
                             onToggleStatus()
                         }
                     )
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                "Delete",
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Rounded.DeleteOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onDelete()
-                        }
-                    )
                 }
             }
         }
     }
 }
 
-@Preview(name = "Students List", showSystemUi = true)
+@Preview(name = "Students (Selection Mode)", showSystemUi = true)
 @Composable
 private fun StudentsPreview() {
     TuitionFeeTrackerTheme {
@@ -457,11 +631,75 @@ private fun StudentsPreview() {
                 activeCount = 1,
                 inactiveCount = 1,
                 selectedClass = "Class 10",
+                selectedStudentIds = setOf(1L),
+                areAllVisibleSelected = false,
                 isLoading = false
             ),
             onSearchQueryChange = {},
             onClassFilterChange = {},
             onFilterChange = {},
+            onToggleSelectStudent = {},
+            onToggleSelectAll = {},
+            onClearSelection = {},
+            onRequestDeleteSelected = {},
+            onAddStudentClick = {},
+            onStudentClick = {},
+            onEditStudentClick = {},
+            onToggleStatus = {},
+            onRequestDelete = {},
+            onDismissDelete = {},
+            onConfirmDelete = {},
+            onDeactivateInstead = {},
+            onClearMessage = {}
+        )
+    }
+}
+
+@Preview(name = "Students (Normal)", showSystemUi = true)
+@Composable
+private fun StudentsNormalPreview() {
+    TuitionFeeTrackerTheme {
+        StudentsScreen(
+            state = StudentsUiState(
+                students = listOf(
+                    StudentEntity(
+                        id = 1,
+                        name = "Rahul Sharma",
+                        mobileNumber = "9876543210",
+                        classGrade = "Class 10",
+                        board = "CBSE",
+                        monthlyFeePaise = 150000L,
+                        joiningDate = "2026-10-01",
+                        status = StudentStatus.ACTIVE,
+                        createdAt = 1L,
+                        updatedAt = 1L
+                    ),
+                    StudentEntity(
+                        id = 2,
+                        name = "Priya Das",
+                        mobileNumber = "9812345678",
+                        classGrade = "Class 10",
+                        board = "ICSE",
+                        monthlyFeePaise = 200000L,
+                        joiningDate = "2026-09-15",
+                        status = StudentStatus.INACTIVE,
+                        createdAt = 1L,
+                        updatedAt = 1L
+                    )
+                ),
+                allStudentsCount = 2,
+                totalCount = 2,
+                activeCount = 1,
+                inactiveCount = 1,
+                isLoading = false
+            ),
+            onSearchQueryChange = {},
+            onClassFilterChange = {},
+            onFilterChange = {},
+            onToggleSelectStudent = {},
+            onToggleSelectAll = {},
+            onClearSelection = {},
+            onRequestDeleteSelected = {},
             onAddStudentClick = {},
             onStudentClick = {},
             onEditStudentClick = {},
