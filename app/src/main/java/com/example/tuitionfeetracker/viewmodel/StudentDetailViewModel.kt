@@ -6,7 +6,6 @@ import com.example.tuitionfeetracker.data.entity.FeeStatus
 import com.example.tuitionfeetracker.data.entity.MonthlyFeeEntity
 import com.example.tuitionfeetracker.data.entity.StudentEntity
 import com.example.tuitionfeetracker.data.entity.StudentStatus
-import com.example.tuitionfeetracker.data.repository.DeleteStudentResult
 import com.example.tuitionfeetracker.data.repository.TuitionRepository
 import com.example.tuitionfeetracker.utils.DateUtils
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,21 +87,9 @@ class StudentDetailViewModel(
     fun confirmDelete() {
         val student = uiState.value.student ?: return
         viewModelScope.launch {
-            when (val result = repository.deleteStudentIfNoHistory(student.id)) {
-                is DeleteStudentResult.Deleted -> {
-                    showDeleteDialog.value = false
-                    deleted.value = true
-                }
-                is DeleteStudentResult.HasFeeHistory -> {
-                    showDeleteDialog.value = false
-                    userMessage.value =
-                        "Cannot delete: ${result.feeRecordCount} fee record(s) exist. Mark inactive to keep history."
-                }
-                is DeleteStudentResult.NotFound -> {
-                    showDeleteDialog.value = false
-                    deleted.value = true
-                }
-            }
+            repository.deleteStudentsPermanently(listOf(student.id))
+            showDeleteDialog.value = false
+            deleted.value = true
         }
     }
 
