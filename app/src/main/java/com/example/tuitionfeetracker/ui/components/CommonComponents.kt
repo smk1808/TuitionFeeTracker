@@ -37,7 +37,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -513,72 +512,67 @@ fun DeleteStudentProtectionDialog(
     feeRecordCount: Int,
     onDismiss: () -> Unit,
     onConfirmDelete: () -> Unit,
-    onMarkInactive: () -> Unit
+    onMarkInactive: () -> Unit,
+    studentCount: Int = 1
 ) {
-    if (feeRecordCount > 0) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.WarningAmber,
-                    contentDescription = null,
-                    tint = TuitionTheme.semanticColors.unpaidText
-                )
-            },
-            title = { Text("Fee History Protected") },
-            text = {
-                Text(
-                    "$studentName has $feeRecordCount monthly fee record(s). " +
-                        "To protect fee history, this student cannot be permanently deleted. " +
-                        "Mark the student as Inactive instead so no new monthly fees are generated " +
-                        "while old records remain accessible."
-                )
-            },
-            dismissButton = {
+    val isSingle = studentCount <= 1
+    val targetLabel = if (isSingle) studentName else "$studentCount selected students"
+    val titleText = if (isSingle) "Delete Student?" else "Delete $studentCount Students?"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error
+            )
+        },
+        title = { Text(titleText) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (feeRecordCount > 0) {
+                    Text(
+                        "$targetLabel ${if (isSingle) "has" else "have"} $feeRecordCount monthly fee record(s). " +
+                            "Deleting permanently will also remove ${if (isSingle) "this student's" else "their"} fee history."
+                    )
+                    Text(
+                        "To keep fee history intact, choose Mark Inactive instead.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text(
+                        "Remove $targetLabel permanently? " +
+                            "${if (isSingle) "This student has" else "These students have"} no monthly fee history yet."
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = onDismiss) {
                     Text("Cancel")
                 }
-            },
-            confirmButton = {
-                Button(onClick = onMarkInactive) {
-                    Text("Mark Inactive")
+                if (feeRecordCount > 0) {
+                    TextButton(onClick = onMarkInactive) {
+                        Text("Mark Inactive")
+                    }
                 }
             }
-        )
-    } else {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.WarningAmber,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
                 )
-            },
-            title = { Text("Delete Student?") },
-            text = {
-                Text(
-                    "Remove $studentName permanently? This student has no monthly fee history yet."
-                )
-            },
-            dismissButton = {
-                OutlinedButton(onClick = onDismiss) {
-                    Text("Cancel")
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = onConfirmDelete,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text("Delete")
-                }
+            ) {
+                Text(if (feeRecordCount > 0) "Delete Permanently" else "Delete")
             }
-        )
-    }
+        }
+    )
 }
 
 @Composable
